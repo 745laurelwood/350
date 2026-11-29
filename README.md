@@ -1,3 +1,5 @@
+<img src="public/icon.svg" alt="350 logo" width="80" height="80" />
+
 # 350
 
 A web-based version of **350**, a 5- or 6-player partnership trick-taking card game with bidding and called partners. Play against AI opponents or with friends in a shared room.
@@ -32,6 +34,7 @@ Deal and play are clockwise. The dealer rotates clockwise each round. Initial de
 
 - The player to the dealer's left bids first.
 - Legal bids range from **220** to **350**.
+- Bids must be multiples of **5**.
 - Each new bid must strictly exceed the previous high bid.
 - A pass is permanent. Once you pass, you are out of the auction.
 - If everyone passes, the hand is redealt by the next dealer.
@@ -58,10 +61,10 @@ The bid winner leads the first trick. Players must follow the led suit if able. 
 
 When the round ends, each team totals the card points from the tricks they captured.
 
-- If the bidder team's total is **at or above** their bid, they make the bid: each player on the bidder team gains **+1 game point**, others gain 0.
-- If the bidder team falls short, they miss the bid: each opposition player gains **+1 game point**, bidder team players gain 0.
+- If the bidder team's total is **at or above** their bid, they make the bid and win the round.
+- If the bidder team falls short, they miss the bid and the opposition wins the round.
 
-The first player to **+5 game points** wins the match.
+Each round is a fresh game; no game points carry over. A round may end after a completed trick once all called cards have been played and the opposition has captured more than **350 minus the bid** points, making the bid impossible. Otherwise all tricks are played, including when the bidder team has already reached its bid.
 
 ## Run locally
 
@@ -71,3 +74,15 @@ The first player to **+5 game points** wins the match.
 pnpm install
 pnpm run dev
 ```
+
+## Multiplayer invitations
+
+Create a room and share its complete invitation (`ROOM.PUBLICKEY`), then paste it into the join field. The invitation pins the host's identity; a four-character room code alone cannot join a room. Share the invitation through a channel you trust.
+
+Messages use pairwise WebCrypto encryption and authenticated player identities over MQTT. Each player receives their own hand and public information; spectators receive public information. The undealt deck and unrevealed partner assignments stay on the host. At game end, the teams and remaining hands are revealed.
+
+The host runs the rules and holds every hand, so players must trust the host. The public broker can still interrupt or block traffic. Saved sessions keep private identity keys locally so players and hosts can resume; clients reauthenticate when the host reconnects. Rooms from the older plaintext protocol must be created again.
+
+## Verify changes
+
+`npm test` runs the rules, encrypted transport and App integration tests. App tests use a local fake broker with real WebCrypto, including host restore and full rounds; they send no messages to the public broker. Run `npx tsc --noEmit` and `npm run build` for type and production checks.

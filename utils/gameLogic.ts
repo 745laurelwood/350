@@ -46,6 +46,8 @@ export const cardPoints = (cards: Card[]): number =>
 export const playerCapturedPoints = (player: Player): number =>
   cardPoints(player.capturedCards);
 
+export type Team = 'bidder' | 'opposition';
+
 /** True once every called partner card has been played, fully exposing
  *  bidder-team membership to the table. */
 export const partnersRevealed = (state: GameState): boolean => {
@@ -69,7 +71,7 @@ export const partnersRevealed = (state: GameState): boolean => {
 export const knownTeamFor = (
   state: GameState,
   playerIndex: number,
-): 'bidder' | 'opposition' | null => {
+): Team | null => {
   if (state.bidWinner < 0) return null;
 
   if (state.gamePhase === 'GAME_OVER' && state.bidderTeamIndices.length > 0) {
@@ -78,28 +80,36 @@ export const knownTeamFor = (
 
   if (playerIndex === state.bidWinner) return 'bidder';
 
-  if (state.bidderTeamIndices.length === 0) return null;
-
-  if (state.bidderTeamIndices.includes(playerIndex)) {
-    // Reveal a partner once they've played any of the called cards.
-    const calledIds = new Set(state.partnerCards.map(c => c.id));
-    const playedByMe = (() => {
-      for (const t of state.completedTricks) {
-        for (const p of t.plays) {
-          if (p.playerIndex === playerIndex && calledIds.has(p.card.id)) return true;
-        }
-      }
-      for (const p of state.currentTrick) {
-        if (p.playerIndex === playerIndex && calledIds.has(p.card.id)) return true;
-      }
-      return false;
-    })();
-    return playedByMe ? 'bidder' : null;
-  }
+  // Public membership follows played called cards, independent of the
+  // authoritative team list used for scoring.
+  const calledIds = new Set(state.partnerCards.map(c => c.id));
+  const plays = [...state.completedTricks.flatMap(t => t.plays), ...state.currentTrick];
+  if (plays.some(p => p.playerIndex === playerIndex && calledIds.has(p.card.id))) return 'bidder';
 
   // Not on the bidder team. Reveal as opposition only when the bidder team
   // is fully exposed (every called card has been played).
   return partnersRevealed(state) ? 'opposition' : null;
+};
+
+/** Team information available to one seat: its own hand and public plays. */
+export const knownTeamsForPlayer = (state: GameState, playerIndex: number): (Team | null)[] => {
+  const teams = state.players.map(p => knownTeamFor(state, p.id));
+  if (state.gamePhase !== 'PLAYING' || state.partnerCards.length === 0) return teams;
+
+  const held = new Set(state.players[playerIndex].hand.map(c => c.id));
+  const plays = [...state.completedTricks.flatMap(t => t.plays), ...state.currentTrick];
+  const played = new Set(plays.map(p => p.card.id));
+  teams[playerIndex] = playerIndex === state.bidWinner
+    || state.partnerCards.some(c => held.has(c.id)
+      || plays.some(p => p.playerIndex === playerIndex && p.card.id === c.id))
+    ? 'bidder' : 'opposition';
+
+  // If every called card is played or in this seat's hand, no other
+  // unrevealed player can be a partner.
+  if (state.partnerCards.every(c => held.has(c.id) || played.has(c.id))) {
+    return teams.map(team => team ?? 'opposition');
+  }
+  return teams;
 };
 
 /** Live point totals split by team. Both sides count, but the UI should only

@@ -1,5 +1,5 @@
 import React from 'react';
-import { MIN_BID, MAX_BID } from '../rules';
+import { MIN_BID, MAX_BID, BID_STEP } from '../rules';
 
 interface RulebookProps {
   onClose: () => void;
@@ -121,7 +121,8 @@ export const Rulebook: React.FC<RulebookProps> = ({ onClose }) => {
           <h2 className="font-display text-xl sm:text-2xl mb-3" style={{ color: 'var(--fg)' }}>Bidding</h2>
           <p className="mb-3" style={{ color: 'var(--fg-soft)' }}>
             Starting with the player to the dealer's left, each player either passes or makes a bid.
-            Legal bids range from <strong>{MIN_BID}</strong> to <strong>{MAX_BID}</strong>. Each new bid must
+            Legal bids range from <strong>{MIN_BID}</strong> to <strong>{MAX_BID}</strong> in multiples of
+            <strong> {BID_STEP}</strong>. Each new bid must
             strictly exceed the previous high. A pass is permanent; the player takes no further part in the auction.
           </p>
           <p style={{ color: 'var(--fg-soft)' }}>
@@ -163,9 +164,14 @@ export const Rulebook: React.FC<RulebookProps> = ({ onClose }) => {
         <section className="mb-10">
           <h2 className="font-display text-xl sm:text-2xl mb-3" style={{ color: 'var(--fg)' }}>Scoring &amp; Winning</h2>
           <p style={{ color: 'var(--fg-soft)' }}>
-            When all cards are played, each side totals the card points in its captured tricks.
+            At round end, each side totals the card points in its captured tricks.
             If the bidder's team total is <strong>at or above</strong> the bid, the bidder team wins
             the game. Otherwise, the opposition wins.
+          </p>
+          <p className="mt-3" style={{ color: 'var(--fg-soft)' }}>
+            After a completed trick, the round ends early if every called card has been played and the
+            opposition has more than 350 minus the bid in card points. Otherwise, all tricks are played,
+            even if the bidder team has already reached its bid.
           </p>
           <p className="mt-3" style={{ color: 'var(--fg-soft)' }}>
             Each round is a fresh game; no score carries over. After the result, everyone returns to

@@ -25,6 +25,10 @@ export const MAX_BID = 350;
 /** UI step for bidding chips. Bids must be a multiple of this. */
 export const BID_STEP = 5;
 
+/** The next legal bid, or a value above MAX_BID when only passing remains. */
+export const nextBidAmount = (currentBid: number | null): number =>
+  currentBid == null ? MIN_BID : (Math.floor(currentBid / BID_STEP) + 1) * BID_STEP;
+
 // ============================================================
 // CARD POINT VALUES
 // ============================================================
@@ -100,7 +104,7 @@ POINTS: 3 of Spades = 50, A = 25, K = 20, Q = 15, J = 15, others = 0. Total = 35
 
 DEAL: 5 cards each (5p) or 4 each (6p) before bidding. After bidding/trump, the remaining cards are dealt out. Hand size: 10 (5p) or 8 (6p).
 
-BIDDING: Each player in turn (starting next to the dealer) bids ${MIN_BID}–${MAX_BID} or passes (permanent). Each bid must strictly exceed the previous high. The last remaining bidder wins.
+BIDDING: Each player in turn (starting next to the dealer) bids ${MIN_BID}–${MAX_BID} in multiples of ${BID_STEP} or passes (permanent). Each bid must strictly exceed the previous high. The last remaining bidder wins. The dealer advances clockwise between rounds and after everyone passes.
 
 TRUMP: Bid winner picks a trump suit openly.
 

@@ -10,14 +10,14 @@ import { partnersRevealed, teamCardPoints } from '../utils/gameLogic';
 
 /** HUD panel: bid/trump, plus live team scores once partners are revealed. */
 export function HUD({
-  state, isMultiplayer, roomId,
+  state, isMultiplayer, roomId, roomInvite,
 }: {
-  state: GameState; isMultiplayer: boolean; roomId: string;
+  state: GameState; isMultiplayer: boolean; roomId: string; roomInvite?: string;
 }) {
   const [copied, setCopied] = useState(false);
   const copyRoom = () => {
-    if (!roomId) return;
-    navigator.clipboard.writeText(roomId).then(() => {
+    if (!roomInvite) return;
+    navigator.clipboard.writeText(roomInvite).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1400);
     }).catch(() => {});
@@ -92,7 +92,7 @@ export function HUD({
             <div className="flex items-center gap-x-3">
               <button
                 onClick={copyRoom}
-                title="Click to copy"
+                title="Copy invitation"
                 className="ml-auto font-mono hover:text-[color:var(--accent)] transition-colors"
               >
                 {copied ? 'Copied!' : roomId}

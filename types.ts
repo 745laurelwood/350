@@ -52,6 +52,8 @@ export interface GameState {
   numPlayers: 5 | 6;
   players: Player[];
   deck: Card[];
+  /** Public number of undealt cards when a client snapshot hides the deck. */
+  undealtCount?: number;
   currentTurn: number;
   dealerIndex: number;
 
@@ -72,11 +74,8 @@ export interface GameState {
   // Partner calling
   /** Cards called by the bidder. Public information. */
   partnerCards: Card[];
-  /** Indices of players on the bidder team (bidder + holders of called cards).
-   *  Empty until CALL_PARTNERS resolves. Not redacted on the wire: every
-   *  client computes this from public partnerCards + their own hand contents
-   *  during play would be unreliable, so we keep it canonical here, but the
-   *  UI hides the assignment until GAME_OVER. */
+  /** Authoritative bidder team on the host. Client snapshots contain only
+   *  publicly revealed members until GAME_OVER. */
   bidderTeamIndices: number[];
 
   // Current trick

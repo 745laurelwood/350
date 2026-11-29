@@ -180,7 +180,7 @@ export const MobileView: React.FC = () => {
               && state.currentTrick.length < state.numPlayers;
             const isTurn = isBidTurn || isPlayTurn;
             const sourceGhostCard = mobileOpponentSource && mobileOpponentSource.playerIndex === i
-              ? opp.hand.find(c => c.id === mobileOpponentSource.cardId)
+              ? mobileOpponentSource.card ?? opp.hand.find(c => c.id === mobileOpponentSource.cardId)
               : null;
             const isBidder = state.bidWinner === i && state.gamePhase !== 'BIDDING' && state.gamePhase !== 'CHOOSING_TRUMP';
             const oppSweepCards = sweepingToPlayer === i ? opp.capturedCards.slice(-state.numPlayers) : [];
