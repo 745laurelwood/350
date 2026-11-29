@@ -1,3 +1,5 @@
+<img src="public/icon.svg" alt="350 logo" width="80" height="80" />
+
 # 350
 
 A web-based version of **350**, a 5- or 6-player partnership trick-taking card game with bidding and called partners. Play against AI opponents or with friends in a shared room.
