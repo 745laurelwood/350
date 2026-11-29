@@ -449,6 +449,23 @@ test('player and spectator snapshots omit hidden hands, deck and partner assignm
   assert.deepEqual(stateForSeat(ended, null).players[0].hand, state.players[0].hand);
 });
 
+test('every seat and spectator receives only the public undealt count', () => {
+  for (const n of [5, 6]) {
+    const state = start(n);
+    assert(state.deck.length > 0);
+    for (const seat of [...Array(n).keys(), null]) {
+      const view = stateForSeat(state, seat);
+      assert.deepEqual(view.deck, []);
+      assert.equal(view.undealtCount, state.deck.length);
+      const payload = JSON.stringify(view);
+      for (const undealt of state.deck) assert(!payload.includes(`"${undealt.id}"`));
+    }
+    const full = dealt(n);
+    assert.equal(stateForSeat(full, 0).undealtCount, 0);
+    assert.equal(stateForSeat(full, null).undealtCount, 0);
+  }
+});
+
 test('redacted client play follows authenticated public moves through a completed trick', () => {
   for (const n of [5, 6]) {
     let host = playing(n);

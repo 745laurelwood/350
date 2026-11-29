@@ -7,6 +7,7 @@ import { knownTeamFor } from './gameLogic';
 export const stateForSeat = (state: GameState, seat: number | null): GameState => ({
   ...state,
   deck: [],
+  undealtCount: state.deck.length,
   players: state.players.map(p => ({
     ...p,
     hand: p.id === seat || state.gamePhase === 'GAME_OVER' ? p.hand

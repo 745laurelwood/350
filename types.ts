@@ -52,6 +52,8 @@ export interface GameState {
   numPlayers: 5 | 6;
   players: Player[];
   deck: Card[];
+  /** Public number of undealt cards when a client snapshot hides the deck. */
+  undealtCount?: number;
   currentTurn: number;
   dealerIndex: number;
 
