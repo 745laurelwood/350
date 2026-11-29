@@ -21,6 +21,7 @@ export interface GameContextValue {
   isSpectator: boolean;
   peerId: string;
   joinId: string;
+  roomInvite: string;
   isDisconnected: boolean;
 
   // UI selection
@@ -36,7 +37,7 @@ export interface GameContextValue {
 
   // Animation state
   visualThrow: { cardId: string; playerIndex: number } | null;
-  mobileOpponentSource: { cardId: string; playerIndex: number } | null;
+  mobileOpponentSource: { cardId: string; playerIndex: number; card?: Card } | null;
   sweepingToPlayer: number | null;
 
   // Actions

@@ -10,7 +10,7 @@ import { SUIT_SYMBOLS, getRankLabel } from '../constants';
 
 export const DesktopView: React.FC = () => {
   const {
-    state, isMultiplayer, myIndex,
+    state, isMultiplayer, myIndex, roomInvite,
     topPlayers, leftPlayer, rightPlayer,
     positions,
     logEndRef,
@@ -32,7 +32,7 @@ export const DesktopView: React.FC = () => {
         style={{ zIndex: Z_HUD, top: 'var(--safe-t)' }}
       >
         <div className="pointer-events-auto">
-          <HUD state={state} isMultiplayer={isMultiplayer} roomId={state.roomId || ''} />
+          <HUD state={state} isMultiplayer={isMultiplayer} roomId={state.roomId || ''} roomInvite={roomInvite} />
         </div>
         <div className="pointer-events-auto flex justify-end">
           <GameLog entries={state.gameLog} logEndRef={logEndRef} />

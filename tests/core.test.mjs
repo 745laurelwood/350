@@ -44,7 +44,7 @@ const {
   handSizeInitial, handSizeFull, numTricks, partnerCardsForBid, nextBidAmount,
   getPlayableCards, getTrickWinner, partnersRevealed, knownTeamFor, knownTeamsForPlayer,
   bidderCannotMakeBid, aiChooseBid, aiChooseTrump, aiChooseCallCards, aiChooseCard,
-  isAuthorizedClientAction, renderBidControls,
+  isAuthorizedClientAction, stateForSeat, applyPublicPlay, renderBidControls,
 } = app;
 
 const card = id => ({ id, suit: id.split('-')[0], rank: Number(id.split('-')[1]) });
@@ -426,4 +426,49 @@ test('scoring includes every called-card holder and exact bids count as made', (
   assert.deepEqual(lobby2.roundScores, { bidderTeam: 0, opposition: 0 });
   const next = dispatch(lobby2, 'START_ROUND');
   assert.equal(next.biddingTurn, 1);
+});
+
+test('player and spectator snapshots omit hidden hands, deck and partner assignments', () => {
+  const state = playing(5, 335);
+  const before = structuredClone(state);
+  const view = stateForSeat(state, 2);
+  assert.deepEqual(view.players[2].hand, state.players[2].hand);
+  assert.deepEqual(view.deck, []);
+  assert.deepEqual(view.bidderTeamIndices, [state.bidWinner]);
+  for (const p of view.players) if (p.id !== 2) {
+    assert.equal(p.hand.length, state.players[p.id].hand.length);
+    assert(p.hand.every(c => c.rank === 0 && c.id.startsWith('hidden-')));
+    for (const privateCard of state.players[p.id].hand) assert(!ids(p.hand).includes(privateCard.id));
+  }
+  const spectator = stateForSeat(state, null);
+  assert(spectator.players.every(p => p.hand.every(c => c.rank === 0)));
+  assert.deepEqual(spectator.bidderTeamIndices, [state.bidWinner]);
+  assert.deepEqual(state, before);
+  const ended = { ...state, gamePhase: 'GAME_OVER' };
+  assert.deepEqual(stateForSeat(ended, null).bidderTeamIndices, state.bidderTeamIndices);
+  assert.deepEqual(stateForSeat(ended, null).players[0].hand, state.players[0].hand);
+});
+
+test('redacted client play follows authenticated public moves through a completed trick', () => {
+  for (const n of [5, 6]) {
+    let host = playing(n);
+    let client = stateForSeat(host, 2);
+    for (let move = 0; move < n; move++) {
+      const seat = host.currentTurn;
+      const chosen = getPlayableCards(host.players[seat].hand, host.ledSuit)[0];
+      host = dispatch(host, 'PLAY_CARD', { playerIndex: seat, cardId: chosen.id });
+      const previous = client;
+      client = applyPublicPlay(client, seat, chosen);
+      assert.notStrictEqual(client, previous);
+      assert.deepEqual(client.currentTrick, host.currentTrick);
+      assert.equal(client.currentTurn, host.currentTurn);
+      assert.equal(client.players[seat].hand.length, host.players[seat].hand.length);
+      assert.strictEqual(applyPublicPlay(client, seat, chosen), client);
+    }
+    host = dispatch(host, 'COMPLETE_TRICK');
+    client = dispatch(client, 'COMPLETE_TRICK');
+    assert.equal(client.lastTrickWinner, host.lastTrickWinner);
+    assert.deepEqual(client.completedTricks, host.completedTricks);
+    assert.deepEqual(client.players.map(p => p.capturedCards), host.players.map(p => p.capturedCards));
+  }
 });

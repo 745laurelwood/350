@@ -1,6 +1,36 @@
-import type { GameState } from '../types';
+import type { Card, GameState } from '../types';
 import { Suit } from '../types';
-import type { Action } from '../gameReducer';
+import { gameReducer, type Action } from '../gameReducer';
+import { knownTeamFor } from './gameLogic';
+
+/** Keep public hand counts without serializing any hidden card identity. */
+export const stateForSeat = (state: GameState, seat: number | null): GameState => ({
+  ...state,
+  deck: [],
+  players: state.players.map(p => ({
+    ...p,
+    hand: p.id === seat || state.gamePhase === 'GAME_OVER' ? p.hand
+      : p.hand.map((_, index) => ({ id: `hidden-${p.id}-${index}`, suit: Suit.Spades, rank: 0 })),
+  })),
+  bidderTeamIndices: state.gamePhase === 'GAME_OVER' ? state.bidderTeamIndices
+    : state.players.filter(p => knownTeamFor(state, p.id) === 'bidder').map(p => p.id),
+});
+
+/** Apply an already host-validated public card to a redacted client view.
+ * Hidden cards cannot be used to infer or enforce follow suit on the client. */
+export const applyPublicPlay = (state: GameState, playerIndex: number, card: Card): GameState => {
+  const player = state.players[playerIndex];
+  if (!player || state.currentTurn !== playerIndex) return state;
+  if (player.hand.some(c => c.rank > 0)) {
+    return gameReducer(state, { type: 'PLAY_CARD', payload: { playerIndex, cardId: card.id } });
+  }
+  if (player.hand.length === 0) return state;
+  const publicState = { ...state, players: state.players.map(p => p.id === playerIndex ? { ...p, hand: [card] } : p) };
+  const next = gameReducer(publicState, { type: 'PLAY_CARD', payload: { playerIndex, cardId: card.id } });
+  if (next === publicState) return state;
+  return { ...next, players: next.players.map(p => p.id === playerIndex
+    ? { ...p, hand: player.hand.slice(1) } : p) };
+};
 
 /** Authorize a remote action for its seated sender before reducer dispatch.
  * This checks game permissions; the MQTT transport must establish identity. */
