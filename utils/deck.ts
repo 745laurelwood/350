@@ -30,4 +30,10 @@ export const shuffleDeck = (deck: Card[]): Card[] => {
   return newDeck;
 };
 
+/** Calling uses the public deck composition and the bidder's own hand. */
+export const getCallableCards = (hand: Card[], numPlayers: PlayerCount): Card[] => {
+  const heldIds = new Set(hand.map(c => c.id));
+  return createDeck(numPlayers).filter(c => !heldIds.has(c.id));
+};
+
 export { getPointsForCard } from '../rules';

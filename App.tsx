@@ -10,16 +10,19 @@ import {
   EMPTY_SLOT_NAME, CHAT_MAX_LEN,
 } from './constants';
 import {
-  PlayerCount, MIN_BID, MAX_BID, BID_STEP,
+  PlayerCount, MAX_BID, BID_STEP,
   numTricks, partnerCardsForBid,
-  getTrickStrength, getPointsForCard,
+  nextBidAmount,
 } from './rules';
 import { Action, INITIAL_STATE, makeEmptyPlayer, gameReducer } from './gameReducer';
 import { GameProvider, GameContextValue, PositionedPlayer } from './GameContext';
 import { MobileView } from './views/MobileView';
 import { DesktopView } from './views/DesktopView';
 import { Lobby } from './views/Lobby';
-import { bidderCannotMakeBid, getPlayableCards, getTrickWinner } from './utils/gameLogic';
+import { bidderCannotMakeBid, getPlayableCards, getTrickWinner, knownTeamsForPlayer } from './utils/gameLogic';
+import { getCallableCards } from './utils/deck';
+import { aiChooseBid, aiChooseTrump, aiChooseCallCards, aiChooseCard } from './utils/ai';
+import { isAuthorizedClientAction } from './utils/network';
 import { slotFor, slotOrder, Slot } from './utils/positions';
 
 const MQTT_BROKER = 'wss://broker.emqx.io:8084/mqtt';
@@ -178,12 +181,6 @@ export default function App() {
     deck: [],
   });
 
-  // Action types a seated client may dispatch remotely.
-  const CLIENT_ALLOWED_ACTIONS = new Set<Action['type']>([
-    'PLACE_BID', 'PASS_BID', 'CHOOSE_TRUMP', 'DEAL_REMAINING', 'CALL_PARTNERS', 'PLAY_CARD',
-    'SEND_CHAT', 'RETURN_TO_LOBBY',
-  ]);
-
   // ── Broadcast state to clients ──
   useEffect(() => {
     if (!isHost || !isMultiplayer || !mqttClientRef.current || !state.roomId) return;
@@ -273,9 +270,7 @@ export default function App() {
         if (!originatorPeerId || !action || typeof action.type !== 'string') return;
         const sender = s.players.find(p => p.peerId === originatorPeerId && p.isHuman);
         if (!sender) return;
-        if (!CLIENT_ALLOWED_ACTIONS.has(action.type)) return;
-        const declaredIdx = action?.payload?.playerIndex;
-        if (typeof declaredIdx === 'number' && declaredIdx !== sender.id) return;
+        if (!isAuthorizedClientAction(s, sender.id, action)) return;
         dispatch(action);
         return;
       }
@@ -694,7 +689,7 @@ export default function App() {
     if (aiThinkingRef.current) return;
     aiThinkingRef.current = true;
     const timer = setTimeout(() => {
-      const cards = aiChooseCallCards(state.players, state.bidWinner, state.bidValue, state.trumpSuit);
+      const cards = aiChooseCallCards(bidder.hand, state.numPlayers, state.bidValue, state.trumpSuit);
       dispatch({ type: 'CALL_PARTNERS', payload: { cardIds: cards.map(c => c.id) } });
       sounds.partners();
       aiThinkingRef.current = false;
@@ -721,7 +716,7 @@ export default function App() {
         state.currentTrick.map(tp => tp.card),
         state.currentTrick,
         state.currentTurn,
-        state.bidderTeamIndices,
+        knownTeamsForPlayer(state, state.currentTurn),
       );
       if (!chosen) { aiThinkingRef.current = false; return; }
 
@@ -816,9 +811,7 @@ export default function App() {
 
   // ── Bidding helpers ──
   const canBid = !isSpectator && state.gamePhase === 'BIDDING' && state.biddingTurn === myIndex;
-  const minBidAmount = state.currentBid == null
-    ? MIN_BID
-    : Math.min(MAX_BID, state.currentBid + BID_STEP);
+  const minBidAmount = nextBidAmount(state.currentBid);
 
   // ── Trump helpers ──
   const canChooseTrump = !isSpectator
@@ -831,22 +824,7 @@ export default function App() {
     && state.gamePhase === 'CALLING_PARTNERS'
     && state.bidWinner === myIndex;
   const partnersRequired = state.bidValue > 0 ? partnerCardsForBid(state.bidValue) : 0;
-  const callableCards: Card[] = (() => {
-    if (!canCallPartners || !me) return [];
-    const myHandIds = new Set(me.hand.map(c => c.id));
-    // Universe: every card known to be in play this round (across all hands).
-    // Spectators/non-bidders never see this list anyway.
-    const allCards: Card[] = state.players.flatMap(p => p.hand);
-    const seen = new Set<string>();
-    const out: Card[] = [];
-    for (const c of allCards) {
-      if (myHandIds.has(c.id)) continue;
-      if (seen.has(c.id)) continue;
-      seen.add(c.id);
-      out.push(c);
-    }
-    return out;
-  })();
+  const callableCards = canCallPartners && me ? getCallableCards(me.hand, state.numPlayers) : [];
 
   // ── Human actions ──
   const executePlayCard = (cardId: string) => {
@@ -859,7 +837,7 @@ export default function App() {
 
   const executeBid = (amount: number) => {
     if (!canBid) return;
-    if (amount < minBidAmount || amount > MAX_BID) return;
+    if (!Number.isInteger(amount) || amount % BID_STEP !== 0 || amount < minBidAmount || amount > MAX_BID) return;
     sounds.bid();
     handleDispatch({ type: 'PLACE_BID', payload: { playerIndex: myIndex, amount } });
   };
@@ -970,172 +948,4 @@ export default function App() {
       {isMobile ? <MobileView /> : <DesktopView />}
     </GameProvider>
   );
-}
-
-// ============================================================
-// AI heuristics
-// ============================================================
-
-function aiChooseBid(
-  hand: Card[],
-  currentBid: number | null,
-): number | 'PASS' {
-  // Hand-strength estimate: high-value cards + suit concentration.
-  let strength = 0;
-  for (const c of hand) {
-    strength += getPointsForCard(c);
-    if (c.rank === 14) strength += 10; // ace bump
-  }
-  // Suit concentration bonus: a long suit is worth a lot for trump.
-  const counts: Record<string, number> = {};
-  for (const c of hand) counts[c.suit] = (counts[c.suit] || 0) + 1;
-  const maxCount = Math.max(...Object.values(counts));
-  strength += maxCount * 8;
-
-  // Map strength to a bid estimate. Initial-deal hands are small (4-5 cards),
-  // so values cluster around 60-150. We extrapolate to a target bid.
-  const estimate = Math.min(MAX_BID, Math.max(MIN_BID, MIN_BID + (strength - 60) * 1.5));
-  const minToBid = currentBid == null
-    ? MIN_BID
-    : Math.min(MAX_BID, currentBid + BID_STEP);
-  if (minToBid > estimate) return 'PASS';
-  // Slight randomness: sometimes settle for the minimum to avoid runaway bids.
-  if (Math.random() < 0.35) return minToBid;
-  // Otherwise pick a step at or below estimate.
-  const target = Math.max(minToBid, Math.floor(estimate / BID_STEP) * BID_STEP);
-  return Math.min(MAX_BID, target);
-}
-
-function aiChooseTrump(hand: Card[]): Suit {
-  const suitScores: Record<string, number> = {};
-  for (const c of hand) {
-    suitScores[c.suit] = (suitScores[c.suit] || 0)
-      + getPointsForCard(c)
-      + getTrickStrength(c.rank);
-  }
-  let best: Suit = Object.keys(suitScores)[0] as Suit;
-  let bestScore = -1;
-  for (const [s, v] of Object.entries(suitScores)) {
-    if (v > bestScore) { best = s as Suit; bestScore = v; }
-  }
-  return best;
-}
-
-function aiChooseCallCards(
-  players: Player[],
-  bidderIdx: number,
-  bidValue: number,
-  trumpSuit: Suit | null,
-): Card[] {
-  const required = partnerCardsForBid(bidValue);
-  const bidder = players[bidderIdx];
-  const myHandIds = new Set(bidder.hand.map(c => c.id));
-  // Pool of cards outside bidder's hand. Prefer high-point cards:
-  // Aces, Kings, especially the 3 of Spades if not held.
-  const pool: Card[] = [];
-  for (const p of players) {
-    if (p.id === bidderIdx) continue;
-    for (const c of p.hand) {
-      if (!myHandIds.has(c.id)) pool.push(c);
-    }
-  }
-  // Score: card points + small bonus for trump cards (likely strong cards).
-  pool.sort((a, b) => {
-    const av = getPointsForCard(a) + (trumpSuit && a.suit === trumpSuit ? 5 : 0);
-    const bv = getPointsForCard(b) + (trumpSuit && b.suit === trumpSuit ? 5 : 0);
-    return bv - av;
-  });
-  return pool.slice(0, required);
-}
-
-function aiChooseCard(
-  hand: Card[],
-  ledSuit: Suit | null,
-  trump: Suit | null,
-  trickCards: Card[],
-  trickPlays: { playerIndex: number; card: Card }[],
-  myIndex: number,
-  bidderTeamIndices: number[],
-): Card | null {
-  if (hand.length === 0) return null;
-  const legal = getPlayableCards(hand, ledSuit);
-  if (legal.length === 0) return hand[0];
-
-  const teamSet = new Set(bidderTeamIndices);
-  const myOnBidderTeam = teamSet.has(myIndex);
-
-  const sloughScore = (c: Card) => getPointsForCard(c) + getTrickStrength(c.rank) * 0.05;
-
-  // Leading
-  if (!ledSuit) {
-    // Lead a high card of a non-trump suit (or trump if loaded), prefer
-    // strong cards to control the trick.
-    const sortedByStrength = [...legal].sort((a, b) =>
-      getTrickStrength(b.rank) - getTrickStrength(a.rank));
-    return sortedByStrength[0];
-  }
-
-  // Following: compute current trick winner.
-  const trumpsInTrick = trump ? trickCards.filter(c => c.suit === trump) : [];
-  const currentBestCard = trumpsInTrick.length > 0
-    ? trumpsInTrick.reduce((best, c) =>
-        getTrickStrength(c.rank) > getTrickStrength(best.rank) ? c : best)
-    : trickCards.filter(c => c.suit === ledSuit)
-        .reduce((best, c) =>
-          getTrickStrength(c.rank) > getTrickStrength(best.rank) ? c : best, trickCards[0]);
-
-  const leaderPlay = trickPlays[0];
-  const currentWinnerIndex = trumpsInTrick.length > 0
-    ? trickPlays.filter(tp => tp.card.suit === trump)
-        .reduce((best, tp) =>
-          getTrickStrength(tp.card.rank) > getTrickStrength(best.card.rank) ? tp : best).playerIndex
-    : trickPlays.filter(tp => tp.card.suit === ledSuit)
-        .reduce((best, tp) =>
-          getTrickStrength(tp.card.rank) > getTrickStrength(best.card.rank) ? tp : best, leaderPlay).playerIndex;
-  const winnerOnBidderTeam = teamSet.has(currentWinnerIndex);
-  // "Partner winning" only makes sense once we know teams. For non-bidder side
-  // before partner cards are revealed, behave conservatively.
-  const partnerWinning = (myOnBidderTeam === winnerOnBidderTeam) && currentWinnerIndex !== myIndex;
-
-  const pickSlough = (pool: Card[]): Card => {
-    const sorted = [...pool].sort((a, b) => sloughScore(a) - sloughScore(b));
-    return partnerWinning ? sorted[sorted.length - 1] : sorted[0];
-  };
-
-  const canFollow = hand.some(c => c.suit === ledSuit);
-  if (canFollow) {
-    const suitCards = legal.filter(c => c.suit === ledSuit);
-    const trumpAlreadyOnTrick = !!(trump && trickCards.some(c => c.suit === trump));
-    const mustBeatSuit = !trumpAlreadyOnTrick;
-    if (mustBeatSuit && !partnerWinning) {
-      const winning = suitCards.filter(c =>
-        getTrickStrength(c.rank) > getTrickStrength(currentBestCard.rank));
-      if (winning.length > 0) {
-        winning.sort((a, b) => getTrickStrength(a.rank) - getTrickStrength(b.rank));
-        return winning[0];
-      }
-    }
-    return pickSlough(suitCards);
-  }
-
-  // Can't follow. Trump if it helps and partner isn't already winning.
-  if (trump && !partnerWinning) {
-    const trumps = legal.filter(c => c.suit === trump);
-    if (trumps.length > 0) {
-      const currentBestTrump = trickCards.filter(c => c.suit === trump);
-      const minStrength = currentBestTrump.length > 0
-        ? Math.max(...currentBestTrump.map(c => getTrickStrength(c.rank)))
-        : 0;
-      const winningTrumps = trumps.filter(c => getTrickStrength(c.rank) > minStrength);
-      if (winningTrumps.length > 0) {
-        winningTrumps.sort((a, b) => getTrickStrength(a.rank) - getTrickStrength(b.rank));
-        return winningTrumps[0];
-      }
-    }
-  }
-
-  // Slough off-suit. Prefer non-trump cards.
-  const nonTrumpLegal = trump ? legal.filter(c => c.suit !== trump) : legal;
-  if (nonTrumpLegal.length > 0) return pickSlough(nonTrumpLegal);
-  return [...legal].sort((a, b) => sloughScore(a) - sloughScore(b))[0];
 }

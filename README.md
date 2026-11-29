@@ -32,6 +32,7 @@ Deal and play are clockwise. The dealer rotates clockwise each round. Initial de
 
 - The player to the dealer's left bids first.
 - Legal bids range from **220** to **350**.
+- Bids must be multiples of **5**.
 - Each new bid must strictly exceed the previous high bid.
 - A pass is permanent. Once you pass, you are out of the auction.
 - If everyone passes, the hand is redealt by the next dealer.
@@ -58,10 +59,10 @@ The bid winner leads the first trick. Players must follow the led suit if able. 
 
 When the round ends, each team totals the card points from the tricks they captured.
 
-- If the bidder team's total is **at or above** their bid, they make the bid: each player on the bidder team gains **+1 game point**, others gain 0.
-- If the bidder team falls short, they miss the bid: each opposition player gains **+1 game point**, bidder team players gain 0.
+- If the bidder team's total is **at or above** their bid, they make the bid and win the round.
+- If the bidder team falls short, they miss the bid and the opposition wins the round.
 
-The first player to **+5 game points** wins the match.
+Each round is a fresh game; no game points carry over. A round may end after a completed trick once all called cards have been played and the opposition has captured more than **350 minus the bid** points, making the bid impossible. Otherwise all tricks are played, including when the bidder team has already reached its bid.
 
 ## Run locally
 

@@ -1,6 +1,6 @@
 import { Card, ChatMessage, GameState, Player, Spectator, Suit, CompletedTrick } from './types';
 import { createDeck, shuffleDeck } from './utils/deck';
-import { getTrickWinner, cardPoints } from './utils/gameLogic';
+import { getTrickWinner, cardPoints, bidderCannotMakeBid } from './utils/gameLogic';
 import {
   getRankLabel,
   SUIT_SYMBOLS, MAX_LOG_ENTRIES, CHAT_MAX_HISTORY, EMPTY_SLOT_NAME, pickBotNames,
@@ -8,7 +8,7 @@ import {
 import {
   PlayerCount,
   handSizeInitial, handSizeFull, numTricks,
-  MIN_BID, MAX_BID,
+  MIN_BID, MAX_BID, BID_STEP,
   partnerCardsForBid,
   SUIT_NAMES,
 } from './rules';
@@ -185,11 +185,14 @@ export const gameReducer = (state: GameState, action: Action): GameState => {
     }
 
     case 'START_ROUND': {
+      const allPassed = state.gamePhase === 'BIDDING' && state.currentBid == null
+        && state.passedPlayers.length === state.numPlayers;
+      if (state.gamePhase !== 'LOBBY' && !allPassed) return state;
       const numPlayers = state.numPlayers;
       const deck = shuffleDeck(createDeck(numPlayers));
-      // 350 is a one-round game; every START_ROUND comes from LOBBY. The
-      // dealer sits at the last seat so slot 0 (the host) bids first.
-      const dealerIndex = numPlayers - 1;
+      // The first game starts with the last seat dealing. An all-pass hand
+      // advances the dealer; returning to the lobby already advances it.
+      const dealerIndex = allPassed ? nextClockwise(state.dealerIndex, numPlayers) : state.dealerIndex;
       const firstBidder = nextClockwise(dealerIndex, numPlayers);
 
       // First transition out of LOBBY: fill empty slots with bots, keeping
@@ -253,15 +256,12 @@ export const gameReducer = (state: GameState, action: Action): GameState => {
       }
 
       const initialDealSize = handSizeInitial(numPlayers);
-      const players = seated.map(p => {
+      const players = seated.map(p => ({ ...p, hand: [], capturedCards: [], tricksWon: 0 }));
+      for (let offset = 0; offset < numPlayers; offset++) {
+        const seat = (firstBidder + offset) % numPlayers;
         const newHand = deck.splice(0, initialDealSize);
-        return {
-          ...p,
-          hand: newHand,
-          capturedCards: [],
-          tricksWon: 0,
-        };
-      });
+        players[seat].hand = newHand;
+      }
 
       return {
         ...state,
@@ -296,7 +296,7 @@ export const gameReducer = (state: GameState, action: Action): GameState => {
       if (state.gamePhase !== 'BIDDING') return state;
       if (state.biddingTurn !== playerIndex) return state;
       if (state.passedPlayers.includes(playerIndex)) return state;
-      if (amount < MIN_BID || amount > MAX_BID) return state;
+      if (!Number.isInteger(amount) || amount % BID_STEP !== 0 || amount < MIN_BID || amount > MAX_BID) return state;
       if (state.currentBid != null && amount <= state.currentBid) return state;
 
       const bidder = state.players[playerIndex];
@@ -362,6 +362,7 @@ export const gameReducer = (state: GameState, action: Action): GameState => {
     case 'CHOOSE_TRUMP': {
       if (state.gamePhase !== 'CHOOSING_TRUMP') return state;
       if (state.bidWinner < 0) return state;
+      if (state.trumpSuit || !Object.values(Suit).includes(action.payload.suit)) return state;
       const chooser = state.players[state.bidWinner];
       const suitName = SUIT_NAMES[action.payload.suit];
       return {
@@ -380,11 +381,14 @@ export const gameReducer = (state: GameState, action: Action): GameState => {
       const numPlayers = state.numPlayers;
       const deck = [...state.deck];
       const target = handSizeFull(numPlayers);
-      const players = state.players.map(p => {
-        const need = target - p.hand.length;
+      const players = state.players.map(p => ({ ...p, hand: [...p.hand] }));
+      const firstSeat = nextClockwise(state.dealerIndex, numPlayers);
+      for (let offset = 0; offset < numPlayers; offset++) {
+        const seat = (firstSeat + offset) % numPlayers;
+        const need = target - players[seat].hand.length;
         const extra = deck.splice(0, Math.max(0, need));
-        return { ...p, hand: [...p.hand, ...extra] };
-      });
+        players[seat].hand.push(...extra);
+      }
       return {
         ...state,
         players,
@@ -527,6 +531,8 @@ export const gameReducer = (state: GameState, action: Action): GameState => {
     }
 
     case 'END_ROUND': {
+      if (state.gamePhase !== 'PLAYING' || state.currentTrick.length !== 0) return state;
+      if (state.completedTricks.length < numTricks(state.numPlayers) && !bidderCannotMakeBid(state)) return state;
       // 350 is a one-shot game: a single round resolves into GAME_OVER.
       // No game-point accumulation, no carry-over between sessions.
       const bidderTeam = new Set(state.bidderTeamIndices);
@@ -574,10 +580,10 @@ export const gameReducer = (state: GameState, action: Action): GameState => {
       if (!allReady) {
         return { ...state, readyForLobbyIndices: Array.from(ready) };
       }
-      // Full reset: lobby phase, blank hands and captures, only the room
-      // identity and player names/peerIds carry across.
+      // Clear the round and advance the dealer for the next single game.
       return {
         ...buildInitialState(state.numPlayers),
+        dealerIndex: nextClockwise(state.dealerIndex, state.numPlayers),
         roomId: state.roomId,
         players: state.players.map(p => ({
           ...p,
