@@ -103,13 +103,14 @@ export function createHarness(name, savedStorage) {
         setInterval: (fn, delay) => schedule(fn, delay, true), clearInterval: id => timers.delete(id) },
     },
     schedule() {
+      if (this.disposed) return;
       this.dirty = true;
       if (this.scheduled) return;
       this.scheduled = true;
       queueMicrotask(() => { this.scheduled = false; if (this.dirty) this.render(); });
     },
     render() {
-      if (this.rendering) return;
+      if (this.rendering || this.disposed) return;
       owners.run(this, () => {
         this.rendering = true;
         this.dirty = false;
@@ -123,6 +124,12 @@ export function createHarness(name, savedStorage) {
     state() { return this.result.props.value?.state ?? this.result.props.state; },
     context() { return this.result.props.value; },
     props() { return this.result.props; },
+    unmount() {
+      this.disposed = true;
+      owners.run(this, () => { for (const slot of this.slots) slot?.cleanup?.(); });
+      for (const [id, timer] of timers) if (timer.owner === this) timers.delete(id);
+      for (const client of broker.clients) if (client.owner === this) client.end();
+    },
     wake() { return owners.run(this, () => { for (const callback of events.get('pageshow') ?? []) callback(); }); },
   };
   harnesses.push(owner);
@@ -181,7 +188,10 @@ class FakeClient {
   emit(event, ...args) { owners.run(this.owner, () => { for (const handler of this.handlers.get(event) ?? []) handler(...args); }); }
   subscribe(topic, callback) { for (const name of Array.isArray(topic) ? topic : [topic]) this.topics.add(name); queueMicrotask(() => owners.run(this.owner, () => callback?.(null))); }
   publish(topic, payload) {
-    broker.packets.push({ topic, payload: JSON.parse(payload) });
+    if (!this.connected) return;
+    const packet = JSON.parse(payload);
+    broker.packets.push({ topic, payload: packet });
+    if (broker.dropNext?.(packet)) { broker.dropNext = null; return; }
     for (const recipient of broker.clients) if (recipient.connected && recipient.topics.has(topic)) {
       queueMicrotask(() => recipient.emit('message', topic, Buffer.from(payload)));
     }
@@ -191,7 +201,7 @@ class FakeClient {
 }
 
 export const broker = {
-  clients: new Set(), packets: [],
+  clients: new Set(), packets: [], dropNext: null,
   connect() { const client = new FakeClient(owners.getStore()); broker.clients.add(client); queueMicrotask(() => client.emit('connect')); return client; },
 };
 

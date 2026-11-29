@@ -192,7 +192,7 @@ export default function App() {
   // A public MQTT last-will message cannot prove who disconnected. Use
   // authenticated heartbeats and reconnects to maintain presence instead.
   useEffect(() => {
-    if (!isMultiplayer || !state.roomId) return;
+    if (!isMultiplayer || (!state.roomId && !secureClientRef.current)) return;
     const timer = window.setInterval(() => {
       const secureClient = secureClientRef.current;
       if (secureClient) {
@@ -391,6 +391,7 @@ export default function App() {
       identityRef.current = await serializeIdentity(identity);
       hostPublicKeyRef.current = hostPublicKey;
       secureClientRef.current = createClientTransport(identity, roomId, hostPublicKey);
+      lastHostSeenRef.current = Date.now();
       secureHostRef.current = null;
       setRoomInvite(makeInvite(roomId, hostPublicKey));
       setIsMultiplayer(true);
@@ -412,6 +413,10 @@ export default function App() {
           if (err) { console.error('CLIENT subscribe error:', err); return; }
           void secureClientRef.current?.hello().then(publishWire).catch(e => {
             setJoinError('Unable to authenticate this invitation.');
+            secureClientRef.current = null;
+            mqttClientRef.current = null;
+            setIsMultiplayer(false);
+            client.end(true);
             console.error('Handshake error:', e);
           });
         });

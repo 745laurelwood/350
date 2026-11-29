@@ -39,7 +39,9 @@ for (const n of [5, 6]) test(`${n} players: actual App joins, plays and restores
       const player = createHarness(`Player ${seat}`);
       withHarness(player, () => player.props().setJoinId(invitation));
       await until(() => player.props().joinId === invitation, 'invitation input');
+      if (seat === 1) broker.dropNext = packet => packet.kind === 'hello';
       await withHarness(player, () => player.props().onJoinRoom());
+      if (seat === 1) await clock.advance(31_000);
       await until(() => player.state().players.some(p => p.name === `Player ${seat}`), 'authenticated player join');
       players.push(player);
     }
@@ -79,7 +81,7 @@ for (const n of [5, 6]) test(`${n} players: actual App joins, plays and restores
     // A player reload keeps its key-bound seat and receives only that hand.
     const oldPlayer = players[1];
     const savedPlayer = JSON.parse(oldPlayer.storage.get('three_fifty_session_v2'));
-    [...broker.clients].find(client => client.owner === oldPlayer).end();
+    oldPlayer.unmount();
     const restoredPlayer = createHarness('Player 1', oldPlayer.storage);
     await withHarness(restoredPlayer, () => restoredPlayer.props().onJoinRoom(savedPlayer));
     await until(() => restoredPlayer.state().gamePhase === 'PLAYING', 'restored player');
@@ -91,8 +93,7 @@ for (const n of [5, 6]) test(`${n} players: actual App joins, plays and restores
     // epoch must be learned through a fresh authenticated handshake.
     const saved = JSON.parse(host.storage.get('three_fifty_session_v2'));
     const oldHost = host;
-    const hostClient = [...broker.clients].find(client => client.owner === oldHost);
-    hostClient.end();
+    oldHost.unmount();
     host = createHarness('Host', oldHost.storage);
     await withHarness(host, () => host.props().onCreateRoom(n, saved));
     await until(() => host.state().gamePhase === 'PLAYING', 'restored host');
